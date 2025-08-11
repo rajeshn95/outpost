@@ -1,0 +1,117 @@
+name: "outpost"
+
+services:
+  # ============================== Dependencies ==============================
+  redis:
+    image: redis:7.4-alpine
+    restart: always
+    ports:
+      - "${REDIS_PORT}:${REDIS_PORT}"
+    command: >
+      redis-server
+        --save 20 1
+        --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      # Reserve 5672 for AzureSB Emulator which doesn't support custom ports.
+      # We may not need to expose 5672 at all if we run the full local dev env with Docker Compose.
+      - 5673:5672
+      # - 15672:15672
+    volumes:
+      - rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ============================== Application Services ==============================
+  api:
+    image: outpost
+    build:
+      context: ../../
+      dockerfile: ./build/Dockerfile
+    volumes:
+      - ../../:/app
+      - go_mod_cache:/go/pkg
+    ports:
+      - "${PORT}:${PORT}"
+    env_file: ../../.env
+    environment:
+      SERVICE: api
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  delivery:
+    image: outpost
+    volumes:
+      - ../..:/app
+      - go_mod_cache:/go/pkg
+    depends_on:
+      api:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    env_file: ../../.env
+    environment:
+      SERVICE: delivery
+
+  log:
+    image: outpost
+    volumes:
+      - ../..:/app
+      - go_mod_cache:/go/pkg
+    depends_on:
+      api:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    env_file: ../../.env
+    environment:
+      SERVICE: log
+
+  portal:
+    build:
+      context: ../../
+      dockerfile: ./build/dev/portal/Dockerfile
+    volumes:
+      - ../../internal/portal:/app
+      - portal_node_modules:/app/node_modules
+    environment:
+      - NODE_ENV=development
+    env_file: ../../.env
+    command: sh -c "npm install && npx vite dev --host"
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  redis:
+    driver: local
+  rabbitmq:
+    driver: local
+  portal_node_modules:
+    driver: local
+  go_mod_cache:
+    driver: local
+
+networks:
+  default:
+    name: outpost
+    external: true

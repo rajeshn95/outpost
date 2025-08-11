@@ -82,3 +82,18 @@ network:
 
 logs:
 	docker logs $$(docker ps -f name=outpost-${SERVICE} --format "{{.ID}}") -f $(ARGS)
+
+up/rajesh:
+	docker compose -f build/rajesh/compose.yml --env-file .env up -d
+
+down/rajesh:
+	docker compose -f build/rajesh/compose.yml --env-file .env down
+
+up/rajesh/build:
+	docker compose -f build/rajesh/compose.yml --env-file .env up -d --build
+
+up/rajesh/logs:
+	docker compose -f build/rajesh/compose.yml --env-file .env up
+
+down/rajesh/volumes:
+	docker compose -f build/rajesh/compose.yml --env-file .env down --volumes
